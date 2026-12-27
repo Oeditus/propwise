@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run Yoke review & sync with Yoke Cloud
-        uses: Oeditus/yoke@v1
+        uses: Oeditus/yoke@v0
         with:
           command: review
           post: 'true'
