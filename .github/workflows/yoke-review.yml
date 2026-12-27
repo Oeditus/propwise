@@ -1,0 +1,32 @@
+name: Yoke Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: yoke-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review pull request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Yoke review & sync with Yoke Cloud
+        uses: Oeditus/yoke@v1
+        with:
+          command: review
+          post: 'true'
+          cloud-upload: 'true'
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          YOKE_CLOUD_ENDPOINT: https://oeditus.com
+          YOKE_CLOUD_TOKEN: ${{ secrets.YOKE_CLOUD_TOKEN }}
