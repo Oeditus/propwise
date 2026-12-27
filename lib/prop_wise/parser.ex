@@ -81,7 +81,17 @@ defmodule PropWise.Parser do
 
     effective_paths
     |> Enum.flat_map(fn relative_path ->
-      full_path = Path.join(path, relative_path)
+      # `analyze_paths` entries are relative to the *project root*, while `path`
+      # is whatever the user pointed at. Joining unconditionally double-nests
+      # them when `path` already is the analysed directory (`Path.join("lib",
+      # "lib")` -> `"lib/lib"`), which silently matched zero files and made
+      # `PropWise.analyze("lib")` report `total_functions: 0`.
+      #
+      # Prefer the path that actually exists: the joined one when `path` is a
+      # project root, otherwise the bare relative path resolved from `path`'s
+      # parent. Fall back to the joined form so the umbrella expansion above
+      # (which builds `apps/*/lib` relative to the root) keeps working.
+      full_path = resolve_analyze_path(path, relative_path)
 
       if File.dir?(full_path) do
         Path.join(full_path, "**/*.ex")
@@ -90,6 +100,16 @@ defmodule PropWise.Parser do
         []
       end
     end)
+  end
+
+  defp resolve_analyze_path(path, relative_path) do
+    joined = Path.join(path, relative_path)
+
+    cond do
+      File.dir?(joined) -> joined
+      File.dir?(relative_path) -> relative_path
+      true -> joined
+    end
   end
 
   # When analyze_paths is the default ["lib"] and no lib/ exists at the root,

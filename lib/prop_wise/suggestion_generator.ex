@@ -74,6 +74,15 @@ defmodule PropWise.SuggestionGenerator do
 
   # Build a call site structurally (never by string-patching), replacing the
   # first argument with `first_arg` and keeping any remaining arguments.
+  #
+  # A zero-arity function has no first argument to replace, so the call is
+  # emitted as-is. Previously this pattern-matched `[_ | rest]`, which raised
+  # `MatchError` on `[]` and aborted the whole analysis run as soon as any
+  # zero-arity function scored high enough to reach suggestion generation.
+  defp call_with_first(%{arity: 0} = ctx, _first_arg) do
+    format_call(ctx.module, ctx.func, [])
+  end
+
   defp call_with_first(ctx, first_arg) do
     [_ | rest] = arg_names(ctx.arity)
     format_call(ctx.module, ctx.func, [first_arg | rest])
@@ -167,9 +176,19 @@ defmodule PropWise.SuggestionGenerator do
 
   defp generate_for_law(:idempotent, ctx) do
     # Higher arities: feed the result back in as the first argument.
+    # A zero-arity function has no first argument to feed back, so the
+    # property degenerates to "calling twice equals calling once". The
+    # `[_ | rest]` match below used to raise `MatchError` on `[]`, aborting
+    # the whole analysis run whenever a zero-arity function carried an
+    # `:idempotent` law.
     lib = ctx.library
     bindings = arity_bindings(ctx)
-    [_ | rest] = arg_names(ctx.arity)
+
+    second_call =
+      case arg_names(ctx.arity) do
+        [] -> ctx.call
+        [_ | rest] -> "#{ctx.module}.#{ctx.func}(#{Enum.join(["once" | rest], ", ")})"
+      end
 
     [
       property(
@@ -178,7 +197,7 @@ defmodule PropWise.SuggestionGenerator do
         bindings,
         """
         once = #{ctx.call}
-        twice = #{ctx.module}.#{ctx.func}(#{Enum.join(["once" | rest], ", ")})
+        twice = #{second_call}
         #{assert_stmt(lib, "twice == once")}
         """
       )

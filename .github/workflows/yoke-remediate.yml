@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install Yoke
-        uses: Oeditus/yoke@v1
+        uses: Oeditus/yoke@v0
         with:
           command: review
           dry-run: 'true'
