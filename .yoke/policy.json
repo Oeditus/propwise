@@ -1,0 +1,4 @@
+{
+  "max_tokens": 2000000,
+  "max_tool_calls": 2000
+}

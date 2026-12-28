@@ -39,7 +39,12 @@ propwise-*.tar
 # Tooling / agent artifacts
 /.mix/
 /.ragex/
-/.yoke/
+# `.yoke/` is local agent state, but `.yoke/policy.json` is committed: CI
+# reads it to raise the run budgets. Ignore the directory contents rather
+# than the directory itself, otherwise git never descends into it and the
+# negation below cannot re-include the policy file.
+/.yoke/*
+!/.yoke/policy.json
 /.hex/
 /.cache/
 
