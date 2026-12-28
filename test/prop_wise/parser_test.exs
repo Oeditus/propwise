@@ -132,5 +132,23 @@ defmodule PropWise.ParserTest do
       assert File.dir?("lib")
       assert Parser.parse_project("lib") == []
     end
+
+    test "does not pick up an unrelated sibling directory", %{base: base} do
+      # `analyze("stuff/examples/demo")` must not resolve "lib" to the sibling
+      # `stuff/examples/lib` — the parent fallback only applies when `path` is
+      # itself the analysed directory (its basename matches the entry).
+      sibling_lib = Path.join([base, "stuff", "examples", "lib"])
+      demo = Path.join([base, "stuff", "examples", "demo"])
+      File.mkdir_p!(sibling_lib)
+      File.mkdir_p!(demo)
+
+      File.write!(Path.join(sibling_lib, "sib.ex"), """
+      defmodule Sib do
+        def sib_fn(x), do: x
+      end
+      """)
+
+      assert Parser.parse_project(demo) == []
+    end
   end
 end

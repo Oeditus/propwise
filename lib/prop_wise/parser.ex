@@ -109,18 +109,20 @@ defmodule PropWise.Parser do
       joined
     else
       # `path` may already be the analysed directory (`analyze("lib")`), in
-      # which case the entry is relative to `path`'s parent — but only when
-      # that parent is a real project root. `Path.dirname("lib")` is `"."`,
-      # the process CWD, so resolving against it would let the lookup escape
-      # the analysed project again.
+      # which case the entry is relative to `path`'s parent. Accept that form
+      # only when `path` *is* the analysed directory — its basename matches the
+      # `analyze_paths` entry — so the lookup can never pick up an unrelated
+      # sibling directory (`analyze("stuff/examples/demo")` must not resolve
+      # to `stuff/examples/lib`).
       parent = Path.dirname(path)
 
-      if parent == "." do
-        joined
-      else
-        from_parent = Path.join(parent, relative_path)
+      from_parent =
+        if parent == ".", do: joined, else: Path.join(parent, relative_path)
 
-        if File.dir?(from_parent), do: from_parent, else: joined
+      if parent != "." and Path.basename(path) == relative_path and File.dir?(from_parent) do
+        from_parent
+      else
+        joined
       end
     end
   end
