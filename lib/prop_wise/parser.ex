@@ -133,7 +133,7 @@ defmodule PropWise.Parser do
           root -> Path.join(root, relative_path)
         end
 
-      if root != nil and not String.starts_with?(relative_path, "..") and
+      if root not in [nil, ".", "./"] and not String.starts_with?(relative_path, "..") and
            File.dir?(from_root) do
         from_root
       else

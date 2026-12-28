@@ -184,5 +184,22 @@ defmodule PropWise.ParserTest do
       # must not silently return a wrong directory.
       assert Parser.parse_project("apps/my_app/lib", analyze_paths: ["apps/my_app/lib"]) == []
     end
+
+    test "does not treat a leading ./ as a project-root prefix", %{base: base} do
+      # `analyze("./lib")` is a documented form. Stripping "/lib" from "./lib"
+      # leaves "." — the process CWD — so the fallback would resolve to the
+      # CWD's lib and return the same functions as analyze(".").
+      other = Path.join(base, "other_project")
+      File.mkdir_p!(Path.join(other, "lib"))
+
+      File.write!(Path.join([other, "lib", "other.ex"]), """
+      defmodule Other do
+        def other_fn(x), do: x
+      end
+      """)
+
+      assert File.dir?("lib")
+      assert Parser.parse_project("./lib") == []
+    end
   end
 end
