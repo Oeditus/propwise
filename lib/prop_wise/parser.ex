@@ -85,12 +85,13 @@ defmodule PropWise.Parser do
       # is whatever the user pointed at. Joining unconditionally double-nests
       # them when `path` already is the analysed directory (`Path.join("lib",
       # "lib")` -> `"lib/lib"`), which silently matched zero files and made
-      # `PropWise.analyze("lib")` report `total_functions: 0`.
+      # `PropWise.analyze("lib")` / `PropWise.analyze("./lib")` report
+      # `total_functions: 0`.
       #
-      # Prefer the path that actually exists: the joined one when `path` is a
-      # project root, otherwise the bare relative path resolved from `path`'s
-      # parent. Fall back to the joined form so the umbrella expansion above
-      # (which builds `apps/*/lib` relative to the root) keeps working.
+      # Prefer the joined path when `path` is a project root; otherwise, if
+      # `path` itself ends with the `analyze_paths` entry, analyse `path`
+      # directly. Fall back to the joined form so an unrelated directory without
+      # a matching subdirectory returns zero files instead of escaping to CWD.
       full_path = resolve_analyze_path(path, relative_path)
 
       if File.dir?(full_path) do
@@ -105,40 +106,34 @@ defmodule PropWise.Parser do
   defp resolve_analyze_path(path, relative_path) do
     joined = Path.join(path, relative_path)
 
-    if File.dir?(joined) do
-      joined
-    else
-      # `path` may already be the analysed directory (`analyze("lib")`), in
-      # which case the entry is relative to the project root — the part of
-      # `path` before the entry. Accept that form only when `path` *is* the
-      # analysed directory (it ends with the `analyze_paths` entry), so the
-      # lookup can never pick up an unrelated sibling directory
-      # (`analyze("stuff/examples/demo")` must not resolve to
-      # `stuff/examples/lib`). Compare the suffix, not the basename, so
-      # multi-segment entries (`apps/my_app/lib`) still match.
-      #
-      # `root` is `nil` unless `path` genuinely has a prefix before the entry.
-      # When `path == relative_path` there is no prefix to strip —
-      # `String.replace_suffix/3` would leave `path` untouched and make
-      # `from_root` self-referential (`apps/my_app/lib/apps/my_app/lib`) — so
-      # keep `joined`, which is the pre-existing behaviour for `analyze("lib")`.
-      root =
-        if String.ends_with?(path, "/" <> relative_path) do
-          String.replace_suffix(path, "/" <> relative_path, "")
-        end
-
-      from_root =
-        case root do
-          nil -> joined
-          root -> Path.join(root, relative_path)
-        end
-
-      if root not in [nil, ".", "./"] and not String.starts_with?(relative_path, "..") and
-           File.dir?(from_root) do
-        from_root
-      else
+    cond do
+      File.dir?(joined) ->
         joined
-      end
+
+      path_matches_analyze_path?(path, relative_path) ->
+        path
+
+      true ->
+        joined
+    end
+  end
+
+  # True when `path` itself is the directory named by `relative_path` (e.g.
+  # `"lib"`, `"./lib"`, `"/path/to/project/lib"`, or `"/path/to/apps/my_app/lib"`).
+  # Compares path segments on the expanded `path` so trailing slashes, leading
+  # `"./"`, and multi-segment entries all work without matching partial names
+  # (`"mylib"` vs `"lib"`) or unrelated sibling directories.
+  defp path_matches_analyze_path?(path, relative_path) do
+    rel_segments =
+      relative_path
+      |> Path.split()
+      |> Enum.drop_while(&(&1 == "."))
+
+    if rel_segments == [] or Path.type(relative_path) != :relative or ".." in rel_segments do
+      false
+    else
+      path_segments = path |> Path.expand() |> Path.split()
+      Enum.take(path_segments, -length(rel_segments)) == rel_segments
     end
   end
 

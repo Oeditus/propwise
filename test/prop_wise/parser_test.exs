@@ -101,7 +101,7 @@ defmodule PropWise.ParserTest do
       assert Parser.parse_project(other_project) == []
     end
 
-    test "resolves analyze_paths relative to path's parent", %{base: base} do
+    test "analyzes an absolute lib directory passed directly", %{base: base} do
       project = Path.join(base, "my_project")
       lib = Path.join(project, "lib")
       File.mkdir_p!(lib)
@@ -112,31 +112,33 @@ defmodule PropWise.ParserTest do
       end
       """)
 
-      # `path` already is the analysed directory, so "lib" is relative to its parent.
       assert [%{name: :run, module: "MyProject.MyMod"}] = Parser.parse_project(lib)
+      assert [%{name: :run, module: "MyProject.MyMod"}] = Parser.parse_project(lib <> "/")
     end
 
-    test "does not resolve the one-level analyze(\"lib\") form against the CWD", %{base: base} do
-      # `Path.dirname("lib")` is `"."` — the process CWD — so the parent
-      # fallback must not be used for a one-level path. This repo has a lib/,
-      # so a CWD escape would return its functions.
-      other = Path.join(base, "other_project")
-      File.mkdir_p!(Path.join(other, "lib"))
+    test "analyzes a relative lib directory passed directly" do
+      expected =
+        "."
+        |> Parser.parse_project()
+        |> Enum.map(&{&1.module, &1.name, &1.arity})
+        |> Enum.sort()
 
-      File.write!(Path.join([other, "lib", "other.ex"]), """
-      defmodule Other do
-        def other_fn(x), do: x
+      assert expected != []
+
+      for form <- ["lib", "./lib", "lib/"] do
+        actual =
+          form
+          |> Parser.parse_project()
+          |> Enum.map(&{&1.module, &1.name, &1.arity})
+          |> Enum.sort()
+
+        assert actual == expected
       end
-      """)
-
-      assert File.dir?("lib")
-      assert Parser.parse_project("lib") == []
     end
 
     test "does not pick up an unrelated sibling directory", %{base: base} do
       # `analyze("stuff/examples/demo")` must not resolve "lib" to the sibling
-      # `stuff/examples/lib` — the parent fallback only applies when `path` is
-      # itself the analysed directory (its basename matches the entry).
+      # `stuff/examples/lib`.
       sibling_lib = Path.join([base, "stuff", "examples", "lib"])
       demo = Path.join([base, "stuff", "examples", "demo"])
       File.mkdir_p!(sibling_lib)
@@ -151,9 +153,22 @@ defmodule PropWise.ParserTest do
       assert Parser.parse_project(demo) == []
     end
 
+    test "does not match partial directory name suffixes", %{base: base} do
+      mylib = Path.join(base, "mylib")
+      File.mkdir_p!(mylib)
+
+      File.write!(Path.join(mylib, "m.ex"), """
+      defmodule MyLib.M do
+        def f(x), do: x
+      end
+      """)
+
+      assert Parser.parse_project(mylib) == []
+    end
+
     test "resolves multi-segment analyze_paths entries", %{base: base} do
-      # `analyze("apps/my_app/lib")` with `analyze_paths: ["apps/my_app/lib"]`:
-      # the entry must resolve against the project root, not the basename.
+      # `analyze(".../apps/my_app/lib")` with `analyze_paths: ["apps/my_app/lib"]`:
+      # the entry must match all segments, not just the basename.
       lib = Path.join([base, "apps", "my_app", "lib"])
       File.mkdir_p!(lib)
 
@@ -167,10 +182,7 @@ defmodule PropWise.ParserTest do
                Parser.parse_project(lib, analyze_paths: ["apps/my_app/lib"])
     end
 
-    test "does not build a self-referential path when path equals the entry", %{base: base} do
-      # `path == relative_path` leaves nothing to strip: `String.replace_suffix/3`
-      # would leave `path` untouched and `from_root` would become
-      # `apps/my_app/lib/apps/my_app/lib`.
+    test "returns empty list when a relative multi-segment path does not exist", %{base: base} do
       lib = Path.join([base, "apps", "my_app", "lib"])
       File.mkdir_p!(lib)
 
@@ -180,26 +192,44 @@ defmodule PropWise.ParserTest do
       end
       """)
 
-      # The relative form resolves to nothing (pre-existing behaviour), but it
-      # must not silently return a wrong directory.
       assert Parser.parse_project("apps/my_app/lib", analyze_paths: ["apps/my_app/lib"]) == []
     end
 
-    test "does not treat a leading ./ as a project-root prefix", %{base: base} do
-      # `analyze("./lib")` is a documented form. Stripping "/lib" from "./lib"
-      # leaves "." — the process CWD — so the fallback would resolve to the
-      # CWD's lib and return the same functions as analyze(".").
-      other = Path.join(base, "other_project")
-      File.mkdir_p!(Path.join(other, "lib"))
+    test "does not match parent-traversal entries as direct directory targets", %{base: base} do
+      lib = Path.join([base, "project", "lib"])
+      File.mkdir_p!(lib)
 
-      File.write!(Path.join([other, "lib", "other.ex"]), """
-      defmodule Other do
+      File.write!(Path.join(lib, "m.ex"), """
+      defmodule M do
+        def f(x), do: x
+      end
+      """)
+
+      # `joined` (`.../project/lib/../../lib`) does not exist, and the fallback
+      # must not treat a `..` entry as matching `path` itself.
+      assert Parser.parse_project(lib, analyze_paths: ["../../lib"]) == []
+    end
+
+    test "analyzes a single file directly without expanding to a sibling lib", %{base: base} do
+      app_dir = Path.join(base, "my_app")
+      nested_lib = Path.join(app_dir, "lib")
+      File.mkdir_p!(nested_lib)
+
+      user_file = Path.join(app_dir, "user.ex")
+
+      File.write!(user_file, """
+      defmodule MyApp.User do
+        def full_name(a, b), do: a <> " " <> b
+      end
+      """)
+
+      File.write!(Path.join(nested_lib, "other.ex"), """
+      defmodule MyApp.Other do
         def other_fn(x), do: x
       end
       """)
 
-      assert File.dir?("lib")
-      assert Parser.parse_project("./lib") == []
+      assert [%{name: :full_name, module: "MyApp.User"}] = Parser.parse_project(user_file)
     end
   end
 end
