@@ -115,5 +115,22 @@ defmodule PropWise.ParserTest do
       # `path` already is the analysed directory, so "lib" is relative to its parent.
       assert [%{name: :run, module: "MyProject.MyMod"}] = Parser.parse_project(lib)
     end
+
+    test "does not resolve the one-level analyze(\"lib\") form against the CWD", %{base: base} do
+      # `Path.dirname("lib")` is `"."` — the process CWD — so the parent
+      # fallback must not be used for a one-level path. This repo has a lib/,
+      # so a CWD escape would return its functions.
+      other = Path.join(base, "other_project")
+      File.mkdir_p!(Path.join(other, "lib"))
+
+      File.write!(Path.join([other, "lib", "other.ex"]), """
+      defmodule Other do
+        def other_fn(x), do: x
+      end
+      """)
+
+      assert File.dir?("lib")
+      assert Parser.parse_project("lib") == []
+    end
   end
 end
