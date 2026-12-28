@@ -29,11 +29,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install inotify-tools for Ragex file watcher
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends inotify-tools
+
       - name: Install Yoke
         uses: Oeditus/yoke@v0
         with:
           command: review
           dry-run: 'true'
+          with-ragex: 'true'
           upload: 'false'
           cloud-upload: 'false'
 
