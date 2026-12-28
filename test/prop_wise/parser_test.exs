@@ -77,4 +77,43 @@ defmodule PropWise.ParserTest do
       assert [%{name: :greet}] = functions
     end
   end
+
+  describe "parse_project/2 path resolution" do
+    setup do
+      base = "/tmp/propwise_resolve_#{System.unique_integer([:positive])}"
+      on_exit(fn -> File.rm_rf!(base) end)
+      %{base: base}
+    end
+
+    test "does not resolve analyze_paths against the process CWD", %{base: base} do
+      # A project that has no lib/ of its own — the default ["lib"] entry must
+      # not silently fall back to the CWD's lib/ (this repo has one).
+      other_project = Path.join(base, "other_project")
+      File.mkdir_p!(Path.join(other_project, "src"))
+
+      File.write!(Path.join([other_project, "src", "other.ex"]), """
+      defmodule Other do
+        def other_fn(x), do: x
+      end
+      """)
+
+      assert File.dir?("lib")
+      assert Parser.parse_project(other_project) == []
+    end
+
+    test "resolves analyze_paths relative to path's parent", %{base: base} do
+      project = Path.join(base, "my_project")
+      lib = Path.join(project, "lib")
+      File.mkdir_p!(lib)
+
+      File.write!(Path.join(lib, "my_mod.ex"), """
+      defmodule MyProject.MyMod do
+        def run(x), do: x
+      end
+      """)
+
+      # `path` already is the analysed directory, so "lib" is relative to its parent.
+      assert [%{name: :run, module: "MyProject.MyMod"}] = Parser.parse_project(lib)
+    end
+  end
 end

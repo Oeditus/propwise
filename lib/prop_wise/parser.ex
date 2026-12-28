@@ -105,10 +105,15 @@ defmodule PropWise.Parser do
   defp resolve_analyze_path(path, relative_path) do
     joined = Path.join(path, relative_path)
 
-    cond do
-      File.dir?(joined) -> joined
-      File.dir?(relative_path) -> relative_path
-      true -> joined
+    if File.dir?(joined) do
+      joined
+    else
+      # `path` may already be the analysed directory (`analyze("lib")`), in
+      # which case the entry is relative to `path`'s parent — never to the
+      # process CWD, which would let the lookup escape the analysed project.
+      from_parent = Path.join(Path.dirname(path), relative_path)
+
+      if File.dir?(from_parent), do: from_parent, else: joined
     end
   end
 
