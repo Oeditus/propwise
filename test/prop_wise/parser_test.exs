@@ -150,5 +150,21 @@ defmodule PropWise.ParserTest do
 
       assert Parser.parse_project(demo) == []
     end
+
+    test "resolves multi-segment analyze_paths entries", %{base: base} do
+      # `analyze("apps/my_app/lib")` with `analyze_paths: ["apps/my_app/lib"]`:
+      # the entry must resolve against the project root, not the basename.
+      lib = Path.join([base, "apps", "my_app", "lib"])
+      File.mkdir_p!(lib)
+
+      File.write!(Path.join(lib, "m.ex"), """
+      defmodule MyApp.M do
+        def f(x), do: x
+      end
+      """)
+
+      assert [%{name: :f, module: "MyApp.M"}] =
+               Parser.parse_project(lib, analyze_paths: ["apps/my_app/lib"])
+    end
   end
 end

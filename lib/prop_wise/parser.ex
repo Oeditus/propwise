@@ -109,18 +109,27 @@ defmodule PropWise.Parser do
       joined
     else
       # `path` may already be the analysed directory (`analyze("lib")`), in
-      # which case the entry is relative to `path`'s parent. Accept that form
-      # only when `path` *is* the analysed directory — its basename matches the
-      # `analyze_paths` entry — so the lookup can never pick up an unrelated
-      # sibling directory (`analyze("stuff/examples/demo")` must not resolve
-      # to `stuff/examples/lib`).
-      parent = Path.dirname(path)
+      # which case the entry is relative to the project root — the part of
+      # `path` before the entry. Accept that form only when `path` *is* the
+      # analysed directory (it ends with the `analyze_paths` entry), so the
+      # lookup can never pick up an unrelated sibling directory
+      # (`analyze("stuff/examples/demo")` must not resolve to
+      # `stuff/examples/lib`). Compare the suffix, not the basename, so
+      # multi-segment entries (`apps/my_app/lib`) still match.
+      path_matches_entry? =
+        path == relative_path or String.ends_with?(path, "/" <> relative_path)
 
-      from_parent =
-        if parent == ".", do: joined, else: Path.join(parent, relative_path)
+      from_root =
+        if path_matches_entry? do
+          root = String.replace_suffix(path, "/" <> relative_path, "")
+          Path.join(root, relative_path)
+        else
+          joined
+        end
 
-      if parent != "." and Path.basename(path) == relative_path and File.dir?(from_parent) do
-        from_parent
+      if path_matches_entry? and not String.starts_with?(relative_path, "..") and
+           File.dir?(from_root) do
+        from_root
       else
         joined
       end
