@@ -78,18 +78,30 @@ jobs:
         run: |
           set -euo pipefail
           branch="yoke/ai-fix-${REMEDIATION_ID:0:8}"
-          git checkout -b "$branch"
+          # `-B` (not `-b`): a retry of the same remediation re-uses its branch
+          # instead of failing with "a branch named ... already exists".
+          git checkout -B "$branch"
 
           prompt="Fix the following recurring code review finding in ${TARGET_FILE:-the repository}"
           [ -n "$TARGET_LINE" ] && prompt="${prompt} (around line ${TARGET_LINE})"
           prompt="${prompt}: ${FINDING_TITLE}."
           [ -n "$INSTRUCTIONS" ] && prompt="${prompt} Additional instructions: ${INSTRUCTIONS}"
 
-          yoke --prompt "$prompt" || true
+          # Fail the callback when the agent itself fails. `|| true` here would
+          # discard the exit status, so a crashed run that happened to leave a
+          # half-written file would still commit and open a PR.
+          if ! yoke --prompt "$prompt"; then
+            echo "Remediation agent run failed."
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+              -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"failed","error_message":"Remediation agent run failed"}' || true
+            exit 1
+          fi
 
           if [ -z "$(git status --porcelain)" ]; then
             echo "No changes produced by remediation run."
-            curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
               -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
               -H "Content-Type: application/json" \
               -d '{"status":"failed","error_message":"Remediation workflow produced no file changes"}' || true
@@ -100,7 +112,9 @@ jobs:
           git config user.email "yoke-bot[bot]@users.noreply.github.com"
           git add -A
           git commit -m "fix: ${FINDING_TITLE}"
-          git push -u origin "$branch"
+          # `--force-with-lease`: a retry pushes over its own branch instead of
+          # being rejected as non-fast-forward.
+          git push --force-with-lease -u origin "$branch"
 
           pr_url="$(gh pr create \
             --title "fix: ${FINDING_TITLE}" \

@@ -59,14 +59,16 @@ jobs:
           yoke --prompt "$prompt" > "$doc_file" || true
 
           if [ ! -s "$doc_file" ]; then
-            curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
               -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
               -H "Content-Type: application/json" \
               -d '{"status":"failed","error_message":"Audit workflow produced an empty document"}' || true
             exit 1
           fi
 
-          curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
+          # `--fail-with-body`: without it curl exits 0 on HTTP 4xx/5xx, so a
+          # rejected callback would report a successful audit.
+          curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
             -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$(jq -n \
