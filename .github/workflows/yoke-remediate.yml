@@ -119,11 +119,25 @@ jobs:
           # and `git fetch origin <branch>` writes FETCH_HEAD, not the tracking
           # ref. Pin the expectation to the remote SHA instead, so the lease
           # does not depend on the clone's fetch refspec.
-          remote_sha="$(git ls-remote origin "refs/heads/${branch}" | cut -f1)"
-          if [ -n "$remote_sha" ]; then
-            git push --force-with-lease="refs/heads/${branch}:${remote_sha}" -u origin "$branch"
+          push_ok=1
+          if remote_ref="$(git ls-remote origin "refs/heads/${branch}")"; then
+            remote_sha="$(printf '%s' "$remote_ref" | cut -f1)"
+            if [ -n "$remote_sha" ]; then
+              git push --force-with-lease="refs/heads/${branch}:${remote_sha}" -u origin "$branch" || push_ok=0
+            else
+              git push -u origin "$branch" || push_ok=0
+            fi
           else
-            git push -u origin "$branch"
+            push_ok=0
+          fi
+
+          if [ "$push_ok" != "1" ]; then
+            echo "Could not push ${branch}."
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+              -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"failed","error_message":"Remediation workflow could not push the branch"}' || true
+            exit 1
           fi
 
           # `gh pr create` is not idempotent: on a retry the branch is reused
