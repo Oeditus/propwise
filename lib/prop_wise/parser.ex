@@ -81,7 +81,18 @@ defmodule PropWise.Parser do
 
     effective_paths
     |> Enum.flat_map(fn relative_path ->
-      full_path = Path.join(path, relative_path)
+      # `analyze_paths` entries are relative to the *project root*, while `path`
+      # is whatever the user pointed at. Joining unconditionally double-nests
+      # them when `path` already is the analysed directory (`Path.join("lib",
+      # "lib")` -> `"lib/lib"`), which silently matched zero files and made
+      # `PropWise.analyze("lib")` / `PropWise.analyze("./lib")` report
+      # `total_functions: 0`.
+      #
+      # Prefer the joined path when `path` is a project root; otherwise, if
+      # `path` itself ends with the `analyze_paths` entry, analyse `path`
+      # directly. Fall back to the joined form so an unrelated directory without
+      # a matching subdirectory returns zero files instead of escaping to CWD.
+      full_path = resolve_analyze_path(path, relative_path)
 
       if File.dir?(full_path) do
         Path.join(full_path, "**/*.ex")
@@ -90,6 +101,40 @@ defmodule PropWise.Parser do
         []
       end
     end)
+  end
+
+  defp resolve_analyze_path(path, relative_path) do
+    joined = Path.join(path, relative_path)
+
+    cond do
+      File.dir?(joined) ->
+        joined
+
+      path_matches_analyze_path?(path, relative_path) ->
+        path
+
+      true ->
+        joined
+    end
+  end
+
+  # True when `path` itself is the directory named by `relative_path` (e.g.
+  # `"lib"`, `"./lib"`, `"/path/to/project/lib"`, or `"/path/to/apps/my_app/lib"`).
+  # Compares path segments on the expanded `path` so trailing slashes, leading
+  # `"./"`, and multi-segment entries all work without matching partial names
+  # (`"mylib"` vs `"lib"`) or unrelated sibling directories.
+  defp path_matches_analyze_path?(path, relative_path) do
+    rel_segments =
+      relative_path
+      |> Path.split()
+      |> Enum.drop_while(&(&1 == "."))
+
+    if rel_segments == [] or Path.type(relative_path) != :relative or ".." in rel_segments do
+      false
+    else
+      path_segments = path |> Path.expand() |> Path.split()
+      Enum.take(path_segments, -length(rel_segments)) == rel_segments
+    end
   end
 
   # When analyze_paths is the default ["lib"] and no lib/ exists at the root,

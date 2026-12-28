@@ -130,4 +130,37 @@ defmodule PropWise.SuggestionGeneratorTest do
       refute Enum.any?(suggestions, &String.contains?(&1, "Utils.format("))
     end
   end
+
+  # Zero-arity functions have no first argument to substitute or feed back.
+  # Both `call_with_first/2` and the `:idempotent` law template used to
+  # pattern-match `[_ | rest]`, which raised `MatchError` on `[]` and aborted
+  # the entire analysis run.
+  describe "generate/3 - zero arity" do
+    test "collection_operation does not crash" do
+      func = make_function(name: :all_items, arity: 0)
+
+      assert [_ | _] =
+               SuggestionGenerator.generate(
+                 [{:collection_operation, "reason"}],
+                 func,
+                 :stream_data
+               )
+    end
+
+    test "idempotent law does not crash and emits a valid property" do
+      func = make_function(name: :current_time, arity: 0)
+      suggestions = SuggestionGenerator.generate([], func, :stream_data, [:idempotent])
+
+      assert [_ | _] = suggestions
+      assert Enum.any?(suggestions, &String.contains?(&1, "idempotence"))
+      assert Enum.any?(suggestions, &String.contains?(&1, "Utils.current_time()"))
+    end
+
+    test "transformation does not crash" do
+      func = make_function(name: :defaults, arity: 0)
+
+      assert [_ | _] =
+               SuggestionGenerator.generate([{:transformation, "reason"}], func, :stream_data)
+    end
+  end
 end
