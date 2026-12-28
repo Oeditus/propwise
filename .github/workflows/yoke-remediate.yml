@@ -142,6 +142,19 @@ jobs:
           fi
           pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
 
+          # The fallback chain above exits 0 with empty stdout when the create
+          # fails for any other reason (missing scope, branch protection, API
+          # outage), so guard the empty result — otherwise the success callback
+          # below reports status "open" for a PR that does not exist.
+          if [ -z "$pr_url" ]; then
+            echo "Could not open or find a pull request for ${branch}."
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+              -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"failed","error_message":"Remediation workflow could not open a pull request"}' || true
+            exit 1
+          fi
+
           # `--fail-with-body`: the success callback is the only signal Yoke Cloud
           # gets that a PR was opened — an HTTP 4xx/5xx must not be silent.
           curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
