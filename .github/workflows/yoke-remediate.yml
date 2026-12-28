@@ -121,14 +121,17 @@ jobs:
 
           # `gh pr create` is not idempotent: on a retry the branch is reused
           # and the create fails with "a pull request for branch ... already
-          # exists", aborting before the callback. Reuse the open PR instead.
+          # exists", aborting before the callback. Reuse the existing PR
+          # instead — `--state all` because `gh pr list` defaults to `open`,
+          # and a closed PR on the same branch would still abort the create.
           # `// ""` matters: jq prints the literal `null` for an empty list,
           # which is non-empty and would skip the create entirely.
-          pr_url="$(gh pr list --head "$branch" --json url --jq '.[0].url // ""' 2>/dev/null || true)"
+          pr_url="$(gh pr list --head "$branch" --state all --json url --jq '.[0].url // ""' 2>/dev/null || true)"
           if [ -z "$pr_url" ]; then
             pr_url="$(gh pr create \
               --title "fix: ${FINDING_TITLE}" \
-              --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")")"
+              --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")" 2>/dev/null \
+              || gh pr list --head "$branch" --state all --json url --jq '.[0].url // ""')"
           fi
           pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
 

@@ -166,5 +166,23 @@ defmodule PropWise.ParserTest do
       assert [%{name: :f, module: "MyApp.M"}] =
                Parser.parse_project(lib, analyze_paths: ["apps/my_app/lib"])
     end
+
+    test "does not build a self-referential path when path equals the entry", %{base: base} do
+      # `path == relative_path` leaves nothing to strip: `String.replace_suffix/3`
+      # would leave `path` untouched and `from_root` would become
+      # `apps/my_app/lib/apps/my_app/lib`.
+      lib = Path.join([base, "apps", "my_app", "lib"])
+      File.mkdir_p!(lib)
+
+      File.write!(Path.join(lib, "m.ex"), """
+      defmodule MyApp.M do
+        def f(x), do: x
+      end
+      """)
+
+      # The relative form resolves to nothing (pre-existing behaviour), but it
+      # must not silently return a wrong directory.
+      assert Parser.parse_project("apps/my_app/lib", analyze_paths: ["apps/my_app/lib"]) == []
+    end
   end
 end

@@ -116,18 +116,24 @@ defmodule PropWise.Parser do
       # (`analyze("stuff/examples/demo")` must not resolve to
       # `stuff/examples/lib`). Compare the suffix, not the basename, so
       # multi-segment entries (`apps/my_app/lib`) still match.
-      path_matches_entry? =
-        path == relative_path or String.ends_with?(path, "/" <> relative_path)
-
-      from_root =
-        if path_matches_entry? do
-          root = String.replace_suffix(path, "/" <> relative_path, "")
-          Path.join(root, relative_path)
-        else
-          joined
+      #
+      # `root` is `nil` unless `path` genuinely has a prefix before the entry.
+      # When `path == relative_path` there is no prefix to strip —
+      # `String.replace_suffix/3` would leave `path` untouched and make
+      # `from_root` self-referential (`apps/my_app/lib/apps/my_app/lib`) — so
+      # keep `joined`, which is the pre-existing behaviour for `analyze("lib")`.
+      root =
+        if String.ends_with?(path, "/" <> relative_path) do
+          String.replace_suffix(path, "/" <> relative_path, "")
         end
 
-      if path_matches_entry? and not String.starts_with?(relative_path, "..") and
+      from_root =
+        case root do
+          nil -> joined
+          root -> Path.join(root, relative_path)
+        end
+
+      if root != nil and not String.starts_with?(relative_path, "..") and
            File.dir?(from_root) do
         from_root
       else
