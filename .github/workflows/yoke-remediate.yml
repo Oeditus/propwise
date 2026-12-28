@@ -116,12 +116,20 @@ jobs:
           # being rejected as non-fast-forward.
           git push --force-with-lease -u origin "$branch"
 
-          pr_url="$(gh pr create \
-            --title "fix: ${FINDING_TITLE}" \
-            --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")")"
+          # `gh pr create` is not idempotent: on a retry the branch is reused
+          # and the create fails with "a pull request for branch ... already
+          # exists", aborting before the callback. Reuse the open PR instead.
+          pr_url="$(gh pr list --head "$branch" --json url --jq '.[0].url' 2>/dev/null || true)"
+          if [ -z "$pr_url" ]; then
+            pr_url="$(gh pr create \
+              --title "fix: ${FINDING_TITLE}" \
+              --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")")"
+          fi
           pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
 
-          curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+          # `--fail-with-body`: the success callback is the only signal Yoke Cloud
+          # gets that a PR was opened — an HTTP 4xx/5xx must not be silent.
+          curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
             -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$(jq -n \
@@ -129,4 +137,4 @@ jobs:
               --arg pr_url "$pr_url" \
               --arg head_branch "$branch" \
               --arg pr_number "$pr_number" \
-              '{status: $status, pr_url: $pr_url, head_branch: $head_branch, pr_number: ($pr_number | tonumber?)}')" || true
+              '{status: $status, pr_url: $pr_url, head_branch: $head_branch, pr_number: ($pr_number | tonumber?)}')"
