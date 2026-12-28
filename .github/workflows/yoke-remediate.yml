@@ -113,13 +113,18 @@ jobs:
           git add -A
           git commit -m "fix: ${FINDING_TITLE}"
           # `--force-with-lease`: a retry pushes over its own branch instead of
-          # being rejected as non-fast-forward.
+          # being rejected as non-fast-forward. The lease needs a remote-tracking
+          # ref, which a fresh checkout does not have for this branch, so fetch
+          # it first — otherwise the push fails with "stale info".
+          git fetch origin "$branch" || true
           git push --force-with-lease -u origin "$branch"
 
           # `gh pr create` is not idempotent: on a retry the branch is reused
           # and the create fails with "a pull request for branch ... already
           # exists", aborting before the callback. Reuse the open PR instead.
-          pr_url="$(gh pr list --head "$branch" --json url --jq '.[0].url' 2>/dev/null || true)"
+          # `// ""` matters: jq prints the literal `null` for an empty list,
+          # which is non-empty and would skip the create entirely.
+          pr_url="$(gh pr list --head "$branch" --json url --jq '.[0].url // ""' 2>/dev/null || true)"
           if [ -z "$pr_url" ]; then
             pr_url="$(gh pr create \
               --title "fix: ${FINDING_TITLE}" \
